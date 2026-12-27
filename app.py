@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 from ml_engine.models.gru_attention_model import train_and_predict_gru_attn
 from ml_engine.models.tcn_model import train_and_predict_tcn
 from ml_engine.models.lstm_model import train_and_predict_lstm
-from ml_engine.models.chronos_model import predict_chronos_zero_shot
+from ml_engine.models.chronos_model import predict_chronos_zero_shot, _get_pipeline
 
 app = Flask(__name__)
 CORS(app)
@@ -23,7 +23,7 @@ def to_series(col: pd.DataFrame | pd.Series) -> pd.Series:
 
 
 def prepare_features(df: pd.DataFrame):
-    """Builds basic technical features and returns (X_train, y_train, X_latest)."""
+    """Builds basic technical features and returns (X_train, y_train, X_latest) as DataFrame/Series."""
     data = df.copy()
     if isinstance(data.columns, pd.MultiIndex):
         data.columns = data.columns.get_level_values(0)
@@ -50,9 +50,17 @@ def prepare_features(df: pd.DataFrame):
     feature_cols = [c for c in train_feats.columns if c != "target"]
 
     scaler = StandardScaler()
-    X_train = scaler.fit_transform(train_feats[feature_cols].values)
-    y_train = train_feats["target"].values
-    X_latest = scaler.transform(latest_feats[feature_cols].values)
+    X_train = pd.DataFrame(
+        scaler.fit_transform(train_feats[feature_cols].values),
+        columns=feature_cols,
+        index=train_feats.index,
+    )
+    y_train = pd.Series(train_feats["target"].values, index=train_feats.index)
+    X_latest = pd.DataFrame(
+        scaler.transform(latest_feats[feature_cols].values),
+        columns=feature_cols,
+        index=latest_feats.index,
+    )
 
     return X_train, y_train, X_latest
 
@@ -114,5 +122,12 @@ def predict_heavy():
 
 
 if __name__ == "__main__":
+    print("[INFO] Preloading Chronos pipeline...")
+    try:
+        _get_pipeline()
+        print("[INFO] Chronos ready!")
+    except Exception as e:
+        print(f"[WARN] Chronos preload failed: {e}")
+
     port = int(os.environ.get("PORT", 5003))
     app.run(host="0.0.0.0", port=port, debug=False)
